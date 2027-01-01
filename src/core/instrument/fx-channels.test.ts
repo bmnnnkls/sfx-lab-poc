@@ -2,7 +2,8 @@ import { createNonFiniteCount } from './sanitize'
 import { fxGraphFromPatch } from './from-patch'
 import { describe, expect, it } from 'vitest'
 import { type Patch, describeNode, flattenPatch, noteGraphFrom, setNodeChannels } from '../patch'
-import { createDemoProject, groupNodesAsModule, patchAt } from '../project'
+import { groupNodesAsModule, patchAt } from '../project'
+import { createDemoProject } from '../examples'
 import { SampleBank } from '../sample'
 
 /*

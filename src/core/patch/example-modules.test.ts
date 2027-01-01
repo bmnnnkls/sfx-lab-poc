@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Engine } from '../engine'
-import { type Project, addExampleModuleUse, addModuleUse, createClip, createDemoProject, createNote } from '../project'
+import { type Project, addExampleModuleUse, addModuleUse, createClip, createNote } from '../project'
+import { createDemoProject } from '../examples'
 import { DRAWBAR_MODULE_ID, OVERTONE_MODULE_ID, exampleModules, findExampleModule } from './example-modules'
 import { createDefaultFxGraph } from './default-fx-graph'
 import { createDefaultNoteGraph } from './default-note-graph'

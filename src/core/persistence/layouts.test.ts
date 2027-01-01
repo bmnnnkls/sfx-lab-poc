@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addTrack, createDemoProject, createReturnTrack } from '../project'
+import { addTrack, createReturnTrack } from '../project'
+import { createDemoProject } from '../examples'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 

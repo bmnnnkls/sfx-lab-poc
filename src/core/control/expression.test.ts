@@ -1,19 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { captureSnapshot } from '../preset'
 import { createNode } from '../patch'
-import {
-  type Project,
-  addTrack,
-  createArrangementClip,
-  createAudioTrack,
-  createDemoProject,
-  createReturnTrack,
-  duplicateTrack,
-  editPatchAt,
-  groupTrack,
-  setGroupBus,
-  updateArrangementClip,
-} from '../project'
+import { type Project, addTrack, createArrangementClip, createAudioTrack, createReturnTrack, duplicateTrack, editPatchAt, groupTrack, setGroupBus, updateArrangementClip } from '../project'
+import { createDemoProject } from '../examples'
 import { editControlBase } from './edit'
 import { projectWithControlValues } from './effective'
 import { EXPRESSION_OWNER_REASON, expressionTargets } from './expression'

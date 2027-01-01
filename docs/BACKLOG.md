@@ -122,8 +122,9 @@ Things that shipped without the check their plan asked for.
   control in a card's header by hand on a trackpad and a touch screen (a click, right-click and long press; the smoke spec drives
   it with a mouse in Chromium only); a keyboard playing through a switched part on a real device (V5).
 - **V20 What I5 did not verify**: denormals on an Intel machine (X4); the worklet trace on another machine, and in Firefox and
-  Safari once V3 is done; the sound of *High* against *Normal* beyond the quality tests' figures; the new parameters in a shipped
-  patch (I6's rebuild). Of the second listening check, answered by measurement
+  Safari once V3 is done; the sound of *High* against *Normal* beyond the quality tests' figures; what the rebuilt
+  examples' new parameters sound like (the rebuild put some in shipped patches and compared them by the hearing measures; nobody
+  has listened). Of the second listening check, answered by measurement
   ([results](measurements/engine-pi-i5/listening-2-measured.md)), the checks the measures leave open: 15 of taste (rows 15, 18,
   19, 38 and 40, and a part of rows 2, 9, 11, 12, 17, 20, 37, 41 and 51), 10 near a threshold (rows 1, 3, 4, 16, 28, 32, 34 and
   49), 2 the folder cannot answer (rows 31, which needs a second render, and 43), and row 51's choice between the tick and the
@@ -745,8 +746,8 @@ Things that shipped without the check their plan asked for.
   peak on the phrase and bounds it nowhere: ADR-0015 keeps today's bound, 0.97 on `factory.test.ts`'s held note. Above it on
   the phrase, mostly in its chord: *heart* 0.9967, *organ stab* 0.9758, *basic synth* 0.9794, and the two *Hall* returns,
   0.9942 (Low Light) and 0.9898 (Glass Rain); the reference manifest records the same peaks. Both Hall rows carry the
-  Starters' sine, which alone peaks at 0.9625. To be looked at in the content rebuild (I6 steps 7 to 10); whether a rebuilt
-  item gets headroom is the owner's call (I6 decision 7).
+  Starters' sine, which alone peaks at 0.9625. The content rebuild (I6 steps 7 to 10) changed none of the five peaks (the
+  comparison shows +0.00 dB); whether they get headroom stays the owner's call (I6 decision 7).
 - **L13 The preset gate cannot tell an effect that does nothing.** An audio effect is audible through the Starters' sine
   under it, so one that passes the sine on untouched passes (*Widener* and *Haze and hush* read the bare sine's 0.9625
   exactly). ADR-0015's scope asks the PI for finite and audible only. For the flagship library's full gate (L7): a check

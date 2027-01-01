@@ -364,9 +364,9 @@ is 61 renders (both examples' scenes, the demo project's, the Starters' tracks a
 first set's [README](../measurements/engine-pi-i0/README.md#the-reference-set-step-6). The set is retaken after the
 renders that changed are compared by the hearing measures ([below](#hearing-measures)), and listened to where those leave
 a render open: the manifest, the fingerprints and the list of what changed are in
-[measurements/engine-pi-i5](../measurements/engine-pi-i5/step-5-moved-renders.md) (`references.json`, `fingerprints/`;
+[measurements/engine-pi-i6](../measurements/engine-pi-i6/README.md) (`references.json`, `fingerprints/`;
 `MEASUREMENTS_CAMPAIGN` in `tests/harness/references.ts` names the folder; the set before it stays in
-[measurements/engine-pi-i4b](../measurements/engine-pi-i4b/changed-renders.md)). The set the engine work started from stays in
+[measurements/engine-pi-i5](../measurements/engine-pi-i5/README.md)). The set the engine work started from stays in
 git beside it (`docs/measurements/engine-pi-i0/`), for the listening pass that compares the content's sound with it.
 `tests/golden/content.golden.test.ts` renders every entry of `references.json` again and compares it with the reference in
 the mode the entry calls for ([ADR-0012](../decisions/adr/0012-determinism.md) rules 6 to 8), and checks that the manifest
@@ -557,6 +557,9 @@ both, bit for bit where the arithmetic is the same and within a stated bound in 
 * `count-steals.ts [<out folder>]`: renders the reference set with the code as it is, counts the steals and the LFOs on a random
   shape in each render, and compares each with its reference WAV: which renders a change of the steal moved.
 * `compare-render-sets.ts <before> <after>`: two folders of renders compared render by render, with the levels, for a listening check.
+* `compare-hearing.ts <before> <after> [<out.json>] [<id prefix>...]`: two folders of renders compared by the [Hearing measures](#hearing-measures):
+  which are the same bytes, and for each that moved the verdict (same, open, different), the readings behind it, the peak and the
+  loudness. Prefixes (`low-light/`) keep it to some of the renders. A folder is a path or a name under `renders/`.
 * `render-set.ts <folder>`: the reference set rendered with the code as it is into a folder, nothing else (no manifest), so a step that
   moves renders lists them against the set before on a dirty tree without rewriting the committed manifest.
 * `pin-route-free-signatures.ts [<commit>]`: the preset signatures of the frozen route-free graphs as the code at a commit signs them

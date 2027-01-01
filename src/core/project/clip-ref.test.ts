@@ -1,20 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  type InstrumentTrack,
-  addSamples,
-  addAudioTrackWithClip,
-  clipAt,
-  createArrangementClip,
-  createDemoProject,
-  createNote,
-  doubleClip,
-  editClipAt,
-  regionClipRef,
-  sessionClipRef,
-  setClipLength,
-  setClipNotes,
-  updateAudioClip,
-} from '.'
+import { type InstrumentTrack, addSamples, addAudioTrackWithClip, clipAt, createArrangementClip, createNote, doubleClip, editClipAt, regionClipRef, sessionClipRef, setClipLength, setClipNotes, updateAudioClip } from '.'
+import { createDemoProject } from '../examples'
 
 const kick = { id: 'kick', name: 'Kick', extension: 'wav', durationSeconds: 0.5, sampleRate: 44100, channels: 1, bytes: 1000 }
 

@@ -1,6 +1,6 @@
 import type { Patch } from '../../patch'
 import type { Project } from '../../project'
-import { knob, octaves, patchOf, resOfQ, semitones } from '../builder'
+import { knob, octaves, patchOf, semitones } from '../builder'
 import { type InstrumentSpec, projectOf } from '../tracks'
 
 /**
@@ -17,13 +17,13 @@ const basicSynth = (): Patch =>
       { id: 'osc', type: 'oscillator', name: 'Saw', params: { waveform: 1 } },
       { id: 'filtEnv', type: 'envelope', name: 'Filter envelope', params: { attack: 0.005, decay: 0.35, sustain: 0.2, release: 0.3 } },
       { id: 'envOct', type: 'multiply', name: 'Envelope in octaves' },
-      { id: 'filt', type: 'filter', name: 'Low-pass', params: { mode: 0, cutoff: 600, res: resOfQ(2) } },
+      { id: 'filt', type: 'filter', name: 'Low-pass', params: { mode: 0, cutoff: 600, res: 0.75 } },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.7, release: 0.3 } },
       { id: 'amp', type: 'gain', name: 'Note shape' },
       { id: 'level', type: 'gain', name: 'Level', params: { gain: 0.45 } },
       { id: 'out', type: 'output' },
       knob('cutoff', 'Cutoff', { value: 600, min: 80, max: 8000, unit: 'Hz', curve: 'log' }),
-      knob('reso', 'Resonance', { value: resOfQ(2), min: resOfQ(0.5), max: resOfQ(10), curve: 'linear' }),
+      knob('reso', 'Resonance', { value: 0.75, min: 0, max: 0.95, curve: 'linear' }),
       knob('envAmt', 'Envelope', { value: 2.5, min: 0, max: 5, unit: 'oct', step: 0.05 }),
       knob('decay', 'Decay', { value: 0.35, min: 0.05, max: 2, unit: 's', curve: 'log' }),
       knob('release', 'Release', { value: 0.3, min: 0.02, max: 3, unit: 's', curve: 'log' }),
@@ -50,8 +50,8 @@ const basicSynth = (): Patch =>
 
 /**
  * Two-operator FM: a modulator at `Ratio` times the pitch bends the pitch of a sine carrier, by an amount (the index) that falls
- * with an envelope, so the note strikes bright and rings out pure. The ratio goes in as semitones above the note's pitch; the
- * modulation is linear FM into the carrier's `fm` input, a share of the carrier's frequency (I5 step 5): the modulator times the
+ * with an envelope, so the note strikes bright and rings out pure. The ratio goes in as a route, in semitones above the note's
+ * pitch; the modulation is linear FM into the carrier's `fm` input, a share of the carrier's frequency (I5 step 5): the modulator times the
  * index, so the index means the same on every note.
  */
 const fmBell = (): Patch =>
@@ -59,7 +59,6 @@ const fmBell = (): Patch =>
     [
       { id: 'note', type: 'note' },
       { id: 'ratioSt', type: 'ratioToSemitones', name: 'Ratio in semitones' },
-      { id: 'modPitch', type: 'add', name: 'Modulator pitch' },
       { id: 'mod', type: 'oscillator', name: 'Modulator', params: { waveform: 0 } },
       { id: 'indexEnv', type: 'envelope', name: 'Brightness fall', params: { attack: 0.001, decay: 0.6, sustain: 0, release: 0.6 } },
       { id: 'indexNow', type: 'multiply', name: 'Index over time' },
@@ -75,10 +74,9 @@ const fmBell = (): Patch =>
       knob('ring', 'Ring', { value: 1.6, min: 0.2, max: 5, unit: 's', curve: 'log' }),
     ],
     [
-      'note.pitch>modPitch.a',
+      'note.pitch>mod.param:pitch',
       'ratio.out>ratioSt.ratio',
-      'ratioSt.out>modPitch.b',
-      'modPitch.out>mod.param:pitch',
+      `ratioSt.out>mod.param:pitch@${semitones(1)}`,
       'note.gate>indexEnv.gate',
       'fall.out>indexEnv.param:decay',
       'fall.out>indexEnv.param:release',
@@ -107,7 +105,7 @@ const noiseSweep = (): Patch =>
       { id: 'noise', type: 'noise', name: 'Noise', params: { colour: 0, level: 0.8, seed: 7 } },
       { id: 'sweepEnv', type: 'envelope', name: 'Sweep', params: { attack: 1.2, decay: 0.2, sustain: 1, release: 0.6 } },
       { id: 'sweepOct', type: 'multiply', name: 'Sweep in octaves' },
-      { id: 'filt', type: 'filter', name: 'Band-pass', params: { mode: 2, cutoff: 300, res: resOfQ(4) } },
+      { id: 'filt', type: 'filter', name: 'Band-pass', params: { mode: 2, cutoff: 300, res: 0.875 } },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.3, decay: 0.2, sustain: 1, release: 0.6 } },
       { id: 'amp', type: 'gain', name: 'Note shape' },
       { id: 'level', type: 'gain', name: 'Level', params: { gain: 0.5 } },
@@ -115,7 +113,7 @@ const noiseSweep = (): Patch =>
       knob('from', 'From', { value: 300, min: 60, max: 3000, unit: 'Hz', curve: 'log' }),
       knob('reach', 'Sweep', { value: 4, min: 0, max: 6, unit: 'oct', step: 0.05 }),
       knob('time', 'Sweep time', { value: 1.2, min: 0.05, max: 4, unit: 's', curve: 'log' }),
-      knob('reso', 'Resonance', { value: resOfQ(4), min: resOfQ(0.5), max: resOfQ(12), curve: 'linear' }),
+      knob('reso', 'Resonance', { value: 0.875, min: 0, max: 0.9583333333333334, curve: 'linear' }),
     ],
     [
       'note.gate>sweepEnv.gate',
@@ -141,8 +139,7 @@ const sineSub = (): Patch =>
     [
       { id: 'note', type: 'note' },
       { id: 'sine', type: 'oscillator', name: 'Sine', params: { waveform: 0 } },
-      { id: 'octavePitch', type: 'add', name: 'An octave up', params: { b: 12 } },
-      { id: 'octave', type: 'oscillator', name: 'Octave', params: { waveform: 0 } },
+      { id: 'octave', type: 'oscillator', name: 'Octave', params: { waveform: 0, detune: 1200 } },
       { id: 'octaveVca', type: 'gain', name: 'Octave level' },
       { id: 'mix', type: 'gain', name: 'Mix' },
       { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.004, decay: 0.3, sustain: 0.85, release: 0.12 } },
@@ -154,8 +151,7 @@ const sineSub = (): Patch =>
     ],
     [
       'note.pitch>sine.param:pitch',
-      'note.pitch>octavePitch.a',
-      'octavePitch.out>octave.param:pitch',
+      'note.pitch>octave.param:pitch',
       'octave.out>octaveVca.in',
       'harmonic.out>octaveVca.param:gain',
       'sine.out>mix.in',
@@ -181,8 +177,7 @@ const expressiveLead = (): Patch =>
       { id: 'note', type: 'note' },
       { id: 'wheelIn', type: 'midiCC', name: 'Mod wheel', params: { cc: 1 } },
       { id: 'wheel', type: 'smooth', name: 'Wheel, smoothed', params: { mode: 0, time: 0.03 } },
-      { id: 'vibLfo', type: 'lfo', name: 'Vibrato', params: { shape: 0, rate: 5.5 } },
-      { id: 'vibrato', type: 'multiply', name: 'Vibrato by the wheel' },
+      { id: 'vibLfo', type: 'lfo', name: 'Vibrato', params: { shape: 0, rate: 5.5, depth: 0 } },
       { id: 'vibSt', type: 'multiply', name: 'Vibrato in semitones' },
       { id: 'osc1', type: 'oscillator', name: 'Saw', params: { waveform: 1 } },
       { id: 'osc2', type: 'oscillator', name: 'Saw, detuned', params: { waveform: 1, detune: 9 } },
@@ -192,16 +187,13 @@ const expressiveLead = (): Patch =>
       { id: 'velOct', type: 'multiply', name: 'Velocity in octaves' },
       { id: 'pressure', type: 'smooth', name: 'Pressure, smoothed', params: { mode: 0, time: 0.05 } },
       { id: 'pressOct', type: 'multiply', name: 'Pressure in octaves' },
-      { id: 'filt', type: 'filter', name: 'Low-pass', params: { mode: 0, cutoff: 900, res: resOfQ(1.5), keyTrack: 0.5, slope: 1 } },
-      { id: 'softest', type: 'mix', name: 'Softest note', params: { a: 1, b: 0 } },
-      { id: 'velLevel', type: 'mix', name: 'Velocity to level', params: { b: 1 } },
-      { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.8, release: 0.35 } },
-      { id: 'ampVel', type: 'multiply', name: 'Envelope by velocity' },
+      { id: 'filt', type: 'filter', name: 'Low-pass', params: { mode: 0, cutoff: 900, res: 0.6666666666666667, keyTrack: 0.5, slope: 1 } },
+      { id: 'ampEnv', type: 'envelope', name: 'Amp envelope', params: { attack: 0.005, decay: 0.3, sustain: 0.8, release: 0.35, velocity: 0.7 } },
       { id: 'amp', type: 'gain', name: 'Note shape' },
       { id: 'level', type: 'gain', name: 'Level', params: { gain: 0.4 } },
       { id: 'out', type: 'output' },
       knob('cutoff', 'Cutoff', { value: 900, min: 80, max: 8000, unit: 'Hz', curve: 'log' }),
-      knob('reso', 'Resonance', { value: resOfQ(1.5), min: resOfQ(0.5), max: resOfQ(10), curve: 'linear' }),
+      knob('reso', 'Resonance', { value: 0.6666666666666667, min: 0, max: 0.95, curve: 'linear' }),
       knob('envAmt', 'Envelope', { value: 2, min: 0, max: 5, unit: 'oct', step: 0.05 }),
       knob('velAmt', 'Velocity level', { value: 0.7, min: 0, max: 1 }),
       knob('velBright', 'Velocity bright', { value: 2, min: 0, max: 4, unit: 'oct', step: 0.05 }),
@@ -211,15 +203,14 @@ const expressiveLead = (): Patch =>
       knob('release', 'Release', { value: 0.35, min: 0.02, max: 3, unit: 's', curve: 'log' }),
     ],
     [
-      // Pitch, and the wheel's vibrato on both saws: a route in semitones, the depth knob times the LFO times the wheel.
+      // Pitch, and the wheel's vibrato on both saws: the wheel opens the LFO's depth, and the LFO times the depth knob is a route in semitones.
       'note.pitch>osc1.param:pitch',
       'note.pitch>osc2.param:pitch',
       'wheelIn.out>wheel.in',
       'note.gate>vibLfo.gate',
       'vibRate.out>vibLfo.param:rate',
-      'vibLfo.out>vibrato.a',
-      'wheel.out>vibrato.b',
-      'vibrato.out>vibSt.a',
+      'wheel.out>vibLfo.param:depth@1',
+      'vibLfo.out>vibSt.a',
       'vibDepth.out>vibSt.b',
       `vibSt.out>osc1.param:pitch@${semitones(1)}`,
       `vibSt.out>osc2.param:pitch@${semitones(1)}`,
@@ -240,17 +231,13 @@ const expressiveLead = (): Patch =>
       `pressOct.out>filt.param:cutoff@${octaves(1)}`,
       'cutoff.out>filt.param:cutoff',
       'reso.out>filt.param:res',
-      // Loudness: the envelope times a level between the softest note (1 - Velocity level) and 1.
-      'velAmt.out>softest.t',
-      'softest.out>velLevel.a',
-      'note.velocity>velLevel.t',
+      // Loudness: the envelope's own velocity amount, so its level runs from the softest note (1 - Velocity level) to 1.
+      'velAmt.out>ampEnv.param:velocity',
       'note.gate>ampEnv.gate',
       'release.out>ampEnv.param:release',
       'release.out>filtEnv.param:release',
-      'ampEnv.out>ampVel.a',
-      'velLevel.out>ampVel.b',
       'filt.out>amp.in',
-      'ampVel.out>amp.cv',
+      'ampEnv.out>amp.cv',
       'amp.out>level.in',
       'level.out>out.in',
     ],
@@ -263,7 +250,7 @@ const syncedDelay = (): Patch =>
     [
       { id: 'in', type: 'trackIn' },
       { id: 'delay', type: 'delay', name: 'Quarter note', channels: 2, params: { time: 1, feedback: 0.4, mix: 0.3, sync: 1, division: 10 } },
-      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 7000, res: resOfQ(0.7) } },
+      { id: 'tone', type: 'filter', name: 'Darken', channels: 2, params: { mode: 0, cutoff: 7000, res: 0.2857142857142857 } },
       { id: 'out', type: 'trackOut' },
       knob('feedback', 'Feedback', { value: 0.4, min: 0, max: 0.85 }),
       knob('mix', 'Mix', { value: 0.3, min: 0, max: 1 }),
@@ -278,10 +265,10 @@ const lowCut = (): Patch =>
   patchOf(
     [
       { id: 'in', type: 'trackIn' },
-      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 150, res: resOfQ(0.7) } },
+      { id: 'hp', type: 'filter', name: 'Low cut', channels: 2, params: { mode: 1, cutoff: 150, res: 0.2857142857142857 } },
       { id: 'out', type: 'trackOut' },
       knob('cutoff', 'Low cut', { value: 150, min: 20, max: 1200, unit: 'Hz', curve: 'log' }),
-      knob('reso', 'Resonance', { value: resOfQ(0.7), min: resOfQ(0.5), max: resOfQ(4), curve: 'linear' }),
+      knob('reso', 'Resonance', { value: 0.2857142857142857, min: 0, max: 0.875, curve: 'linear' }),
     ],
     ['in.out>hp.in', 'cutoff.out>hp.param:cutoff', 'reso.out>hp.param:res', 'hp.out>out.in'],
     { prefix: 'fx_' },

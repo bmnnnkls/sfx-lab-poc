@@ -2,7 +2,8 @@ import type { InstrumentTrack } from '.'
 import { describe, expect, it } from 'vitest'
 import { createSamplerPatch } from '../patch'
 import type { SampleInfo } from '../sample'
-import { addAudioTrackWithClip, addSamplerTrack, addSamples, createDemoProject, removeSample, usedSampleIds } from '.'
+import { addAudioTrackWithClip, addSamplerTrack, addSamples, removeSample, usedSampleIds } from '.'
+import { createDemoProject } from '../examples'
 
 const info = (id: string, name = 'Kick'): SampleInfo => ({
   id: id.repeat(64).slice(0, 64),

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { findNodeDefinition } from '../dsp'
 import { exampleProjects, loadFactoryModule } from '../examples'
 import { type Patch, createDefaultFxGraph, createDefaultGroupGraph, createDefaultMasterGraph, createDefaultNoteGraph, createDefaultPatch, createDefaultReturnGraph } from '../patch'
-import { type Project, createDemoProject } from '../project'
+import { type Project } from '../project'
+import { createDemoProject } from '../examples'
 import { diffProject } from '../sync'
 import { type GraphPlan, type InstrumentPlan, type PlanStage, compileGraphPlan, compileInstrumentPlan } from './plan'
 
@@ -22,6 +23,8 @@ import { type GraphPlan, type InstrumentPlan, type PlanStage, compileGraphPlan, 
  * Written again at I5 step 6 (the filter's `drive`, appended last): 35 graphs moved, each by mono buffers only, no wide node.
  * Written again at I5 step 7 (the envelope's 7 new slots: 34 graphs moved) and step 8 (the LFO's 5 new slots: 4 graphs moved),
  * each by mono buffers only, no wide node.
+ * Written again at I6 steps 7 to 10 (the rebuilt content: Low Light, Glass Rain and the Starters): 24 graphs moved, each with no more
+ * mono buffers and the wide ones and every node's width as they were (only the nodes' places in the order shifted); none got wider or narrower.
  */
 
 const SETTINGS = { sampleRate: 48000 }
@@ -40,7 +43,7 @@ const runs = (counts: readonly number[]): string => {
 
 /**
  * A plan's channel counts: every buffer's, in order (`runs`), then each wide node as `type@place×instances/setup channels layout`,
- * its place in its stage (the demo project's ids are made afresh each time), and each node with an input the downmix table
+ * its place in its stage (the default graphs' ids are made afresh each time), and each node with an input the downmix table
  * takes as `↓type@place`. Nothing shipped had such a wire (the patcher refused it), so none may appear.
  */
 const countsOf = (plan: GraphPlan | InstrumentPlan, stages: readonly PlanStage[]): string => {

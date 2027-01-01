@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { commit, createHistory, undo } from '../history'
 import { parseProject, serializeProject } from '../persistence'
-import { addTrack, createDemoProject, createReturnTrack, MAX_SCENES } from './index'
+import { addTrack, createReturnTrack, MAX_SCENES } from './index'
+import { createDemoProject } from '../examples'
 import { duplicateScene, insertScene, removeScene } from './scenes'
 import type { InstrumentTrack, Project, ReturnTrack } from './types'
 

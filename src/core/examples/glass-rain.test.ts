@@ -46,6 +46,30 @@ describe('Glass Rain', () => {
     }
   })
 
+  it('modulates by routes with a depth, not through helper nodes, but where the depth is a knob or a second signal', () => {
+    const multiplied: string[] = []
+    const addedPitches: string[] = []
+    const byVelocity: string[] = []
+    for (const track of project.tracks) {
+      for (const graph of track.kind === 'instrument' ? [track.patch, track.fx] : [track.fx]) {
+        const { nodes, connections } = flattenPatch(graph, project.modules)
+        const typeOf = new Map(nodes.map((node) => [node.id, node.type]))
+        for (const { from, to, role } of connections) {
+          const source = typeOf.get(from.node)
+          if (role === 'route' && source === 'multiply') multiplied.push(`${track.id}: ${from.node}`)
+          if (to.port === 'param:pitch' && source === 'add') addedPitches.push(`${track.id}: ${from.node}`)
+          if (source === 'note' && from.port === 'velocity' && typeOf.get(to.node) === 'multiply') byVelocity.push(`${track.id}: ${to.node}`)
+        }
+      }
+    }
+    // Punch times the dive, and Gust size times a wander that Randomize re-rolls: a route's depth is a constant.
+    expect(multiplied).toEqual(['heart: n_diveOct', 'wind: n_gustOct'])
+    expect(addedPitches).toEqual([])
+    // The heart's envelope is squared, so its own Velocity would count twice; the Mallet takes a velocity from outside (the bells' and
+    // the drops' is a die), so the arp's is multiplied in.
+    expect(byVelocity).toEqual(['heart: n_scene', 'arp: n_mallet/loud'])
+  })
+
   it('plays: finite, audible and with headroom, in its first scene and its busiest', { timeout: SLOW }, () => {
     for (const scene of new Set([0, busiestScene(project)])) {
       const { left, right } = renderScene(project, scene, 1)

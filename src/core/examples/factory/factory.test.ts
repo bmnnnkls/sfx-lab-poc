@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { EFFECT_INPUTS, type LibraryCatalog, type LibraryItem, emptyLibrary, insertLibraryAsset, insertLibraryClip, isFactoryId, saveLibraryFolder, validateLibraryCatalog } from '../../library'
 import { parseProject, serializeProject } from '../../persistence'
-import { type Project, createDemoProject, createReturnTrack, createTrack } from '../../project'
+import { type Project, createReturnTrack, createTrack } from '../../project'
+import { createDemoProject } from '../demo-project'
 import { SLOW, allFinite, peak } from '../test-helpers'
 import { FACTORY_CONTENT, createFactoryCatalog, factoryIdOf, factoryNotes, withStableIds } from '.'
 import { FACTORY_AUDIBLE_PEAK, FACTORY_PEAK_LIMIT, playHeldNote } from './held-note'
+import { createStarters } from './starters'
 
 const catalog = createFactoryCatalog()
 const sounds = catalog.items.filter((item) => 'revisionId' in item.content)
@@ -122,5 +124,19 @@ describe('Factory items in a project', () => {
       expect(peak(left, right), `${label} is audible`).toBeGreaterThan(FACTORY_AUDIBLE_PEAK)
       expect(peak(left, right), `${label} is not blown up`).toBeLessThan(FACTORY_PEAK_LIMIT)
     }
+  })
+})
+
+describe('the Starters modulate with routes', () => {
+  it('leaves a Multiply behind a route only where its factor is a knob of the panel, each named here', () => {
+    const behindRoute = createStarters().tracks.flatMap((track) =>
+      track.kind === 'instrument'
+        ? track.patch.nodes
+            .filter((node) => node.type === 'multiply' && track.patch.connections.some((wire) => wire.from.node === node.id && wire.role === 'route'))
+            .map((node) => `${track.id} ${node.id}`)
+        : [],
+    )
+    // The envelope's depth (Basic synth), the sweep's reach (Noise sweep), and the Expressive lead's vibrato depth, envelope, velocity and pressure.
+    expect(behindRoute).toEqual(['basic-synth n_envOct', 'noise-sweep n_sweepOct', 'expressive-lead n_vibSt', 'expressive-lead n_envOct', 'expressive-lead n_velOct', 'expressive-lead n_pressOct'])
   })
 })

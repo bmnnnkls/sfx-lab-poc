@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addTrack, createAudioTrack, createDemoProject, createReturnTrack, createTrack } from './index'
+import { addTrack, createAudioTrack, createReturnTrack, createTrack } from './index'
+import { createDemoProject } from '../examples'
 import { arrangementRows } from './arrangement-rows'
 import { groupTrack, moveTrack, setGroupCollapsed, setGroupColour, setTrackHidden } from './track-groups'
 import type { Project } from './types'

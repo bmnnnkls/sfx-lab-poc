@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TIMELINE_BEATS, createArrangementClip, createClip, createDemoProject } from '../project'
+import { MAX_TIMELINE_BEATS, createArrangementClip, createClip } from '../project'
+import { createDemoProject } from '../examples'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 

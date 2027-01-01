@@ -1,28 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SampleInfo } from '../sample'
-import {
-  type AudioClip,
-  addAudioClip,
-  addAudioTrackWithClip,
-  addSamples,
-  clampAudioClip,
-  createAudioTrack,
-  createDemoProject,
-  guessLengthBeats,
-  isAudioTrack,
-  isTrimmed,
-  playbackSpeed,
-  regionFraction,
-  removeSample,
-  setClipAt,
-  setClipNotes,
-  setTrackVoices,
-  tempoFromName,
-  updateAudioClip,
-  addTrack,
-  createClip,
-  sessionClipRef,
-} from '.'
+import { type AudioClip, addAudioClip, addAudioTrackWithClip, addSamples, clampAudioClip, createAudioTrack, guessLengthBeats, isAudioTrack, isTrimmed, playbackSpeed, regionFraction, removeSample, setClipAt, setClipNotes, setTrackVoices, tempoFromName, updateAudioClip, addTrack, createClip, sessionClipRef } from '.'
+import { createDemoProject } from '../examples'
 import { defaultVoiceSettings } from './voice-settings'
 
 const sample = (overrides: Partial<SampleInfo> = {}): SampleInfo => ({

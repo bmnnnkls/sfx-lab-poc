@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseProject, serializeProject } from '../persistence'
 import { diffProject } from '../sync'
-import { createDemoProject } from './demo-project'
+import { createDemoProject } from '../examples'
 import { setTrackVoices } from './edit'
 import { duplicateTrack } from './track-duplicate'
 import { liveNoteRouting, liveNoteTracks, setTrackBendRange, setTrackMidiInput, trackBendRange } from './midi-routes'

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import { addModuleUse, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule, removeTrack, sendTargetsOf, sendableReturns, mixesAfter } from './index'
+import { addModuleUse, createReturnTrack, editPatchAt, groupNodesAsModule, removeTrack, sendTargetsOf, sendableReturns, mixesAfter } from './index'
+import { createDemoProject } from '../examples'
 import { addTrack } from './edit'
 import type { Project, Track } from './types'
 

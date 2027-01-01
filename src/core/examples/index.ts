@@ -45,6 +45,9 @@ export const exampleProjects: readonly ExampleProject[] = [
 
 export const findExampleProject = (id: string): ExampleProject | undefined => exampleProjects.find((example) => example.id === id)
 
+/** The small starter session (File menu, and what the store starts from), built with the examples' DSL; no example itself. */
+export { createDemoProject } from './demo-project'
+
 /** The example a first visit opens on. */
 export const FLAGSHIP_EXAMPLE = 'low-light'
 

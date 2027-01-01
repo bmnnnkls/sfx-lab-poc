@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SampleInfo } from '../sample'
-import { addAudioTrackWithClip, addSamples, addTrack, createDemoProject, createReturnTrack, removeSample } from './index'
+import { addAudioTrackWithClip, addSamples, addTrack, createReturnTrack, removeSample } from './index'
+import { createDemoProject } from '../examples'
 import { canPasteSessionClip, pasteSessionClip } from './clip-copy'
 import type { AudioTrack, InstrumentTrack, Project } from './types'
 

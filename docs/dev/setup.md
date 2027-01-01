@@ -45,7 +45,7 @@ node --experimental-transform-types --disable-warning=ExperimentalWarning --impo
 
 The reference WAVs go to `renders/<commit>/` at the repository root, which git ignores: each checkout and worktree
 renders its own set (`SFX_RENDERS_DIR` points elsewhere). Without them `npm run golden` holds what `npm test` holds, the
-fingerprints and the bytes the manifest in `docs/measurements/engine-pi-i5/` records. What each measurement and each golden mode covers is in
+fingerprints and the bytes the manifest in `docs/measurements/engine-pi-i6/` records. What each measurement and each golden mode covers is in
 [verification](verification.md#the-cpu-harness).
 
 Profiling the UI's per-frame work: `scripts/profile-status.cjs` (setups and usage in its header). The F1 capacity

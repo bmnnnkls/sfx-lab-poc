@@ -666,3 +666,37 @@ Step 6, second half: the merge. The owner merged pull request 11 on 2027-01-01 a
 hashes this ledger names are on `main`. The check, read by the coordinator: `main`'s tree is the branch's at `fb390a8`
 (`3ace47e` both); CI on `main` is green at `accb345` (run 53134592975); its deploy job was skipped and the last deployment
 is still `534bcfa` of 2026-11-07, so the site serves the old build. Part A is done. Commit: this entry's.
+
+Steps 7 to 10: the content rebuilt (three seniors in parallel, one on the Starters and the demo project in the main checkout, one
+each on Low Light and Glass Rain in worktrees; a junior for the fixtures and the review's points; `review-correctness`,
+`review-dsp`, `review-performance` and `review-docs`, no blocker). One commit on `feat/i6-content` and one retake, not a
+branch a step: the four move the same reference set, and the Factory is taken from three of the projects.
+
+Step 7, the Starters and the Factory: two *Adds* into a pitch and 17 `resOfQ` calls are gone; the constant octave is `detune`, as a
+route needs a source; the *Expressive lead*'s velocity went into the envelope and its wheel vibrato into the LFO's `depth`
+(31 nodes to 27). Seven unit routes stay, each behind a *Multiply* by a panel knob.
+
+Step 8, Low Light: 2092 node instances over the scenes, 2238 before. The DJ filter is two routes, without *Min*, *Max* and two
+*Map range* nodes; four drawbars are `detune`; the drone's two knobs set a modulator's `depth`. Left, named in
+`low-light.test.ts`: six routes behind a knob, two *Adds* of more than an octave, the squared envelopes, *Noise hit*'s velocity.
+Two pairs of sums merged at the next node's input, which the step did not name.
+
+Step 9, Glass Rain: 282 nodes, 302 before. The Mallet's pitches are routes, the pan wanders and *Breath* a modulator's `depth`,
+six velocity *Multiplies* the envelope's `velocity`. Left: the routes of *Punch* and *Gusts*, the squared envelopes, two velocity
+*Multiplies*. *Heart*'s *Length* was first built as a curve: the same at the shipped setting, *different* at 0.2 s, so decision 8 put the
+square back. Found: the Mallet's `flatten` is a *Multiply* wired to nothing, pinned by name in `shipped-dormancy.test.ts`; left.
+
+Step 10, the demo project: built with the builder in `src/core/examples/demo-project.ts`, bit for bit the same renders, with fixed ids
+where each call made new ones. `project` no longer exports it (a re-export made a loop between the two modules, which threw when an
+example was imported first); `tests/architecture.test.ts` holds that. Left: its track ids `bass` and `pad` are also the examples',
+so the patcher's pan and zoom, kept by track id, may carry over from one project to the next (read in the code, not tried).
+
+Against the check: no old structure is left without a name and a reason (decisions row 409); 26 of 61 renders moved, 26 the same
+by the measures, 0 open, 0 different; off the shipped settings the highest keys of two patches and two knobs turned live differ,
+kept by the coordinator and told to the owner
+([the list](../measurements/engine-pi-i6/steps-7-to-10-moved-renders.md)); no scene costs more
+([the CPU](../measurements/engine-pi-i6/README.md)). The step texts did not name two more fixtures the rebuild moves: `shipped-channels.json`
+(24 graphs) and the pins of `wire-signatures.test.ts`; `shipped-signatures-v3.json` stays as the bump's proof and the
+127 of 272 signatures that moved are in `shipped-signatures-i6-content.json`. New: `compare-hearing.ts`. `resOfQ` is gone.
+Gate before the retake: typecheck clean; 8580 unit tests, the 26 moved renders failing on their bytes alone; the preset gate
+50; smoke 286; 192 doc files resolve. The audio specs did not run: no engine, DSP, instrument or audio code changed.

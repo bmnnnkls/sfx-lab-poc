@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addTrack, createAudioTrack, createDemoProject, createReturnTrack, createTrack, removeTrack } from './index'
+import { addTrack, createAudioTrack, createReturnTrack, createTrack, removeTrack } from './index'
+import { createDemoProject } from '../examples'
 import { duplicateTrack } from './track-duplicate'
 import {
   MAX_GROUP_DEPTH,

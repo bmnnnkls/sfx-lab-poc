@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import {
-  type InstrumentTrack,
-  type Project,
-  createDemoProject,
-  importTuning,
-  removeTuning,
-  setProjectTuning,
-  setTrackPatch,
-  setTrackTuning,
-  tuningTableFor,
-} from '../project'
+import { type InstrumentTrack, type Project, importTuning, removeTuning, setProjectTuning, setTrackPatch, setTrackTuning, tuningTableFor } from '../project'
+import { createDemoProject } from '../examples'
 import { equalTemperamentTable, tuningTableOf } from '../tuning'
 import { Engine } from '../engine'
 import type { EngineCommand } from '../engine'

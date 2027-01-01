@@ -1,15 +1,7 @@
 import type { InstrumentTrack } from '.'
 import { describe, expect, it } from 'vitest'
-import {
-  MAX_CLIP_BEATS,
-  createClip,
-  createDemoProject,
-  createNote,
-  doubleClip,
-  setClipAt,
-  setClipLength,
-  sessionClipRef,
-} from '.'
+import { MAX_CLIP_BEATS, createClip, createNote, doubleClip, setClipAt, setClipLength, sessionClipRef } from '.'
+import { createDemoProject } from '../examples'
 
 const setup = (length = 4) => {
   const project = createDemoProject()

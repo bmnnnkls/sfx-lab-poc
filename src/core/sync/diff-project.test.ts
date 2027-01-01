@@ -1,25 +1,8 @@
 import type { InstrumentTrack, Project } from '../project'
 import { describe, expect, it } from 'vitest'
 import { type ConnectOptions, addNode, connect, createDefaultFxGraph, createNode, exposeKnob, moveNode, noteGraphFrom, renameModule, setModulePatch, setNodeParam, setNodeSample, setNodeChannels, setNodeTrack } from '../patch'
-import {
-  addModuleUse,
-  editPatchAt,
-  groupNodesAsModule,
-  updateModule,
-  createDemoProject,
-  createReturnTrack,
-  removeTrack,
-  setClipAt,
-  setTrackSend,
-  setTempo,
-  setTrackPatch,
-  setTrackVoices,
-  setTrackVolume,
-  setMasterVolume,
-  setTrackMuted,
-  setTrackPan,
-  setTrackSoloed,
-} from '../project'
+import { addModuleUse, editPatchAt, groupNodesAsModule, updateModule, createReturnTrack, removeTrack, setClipAt, setTrackSend, setTempo, setTrackPatch, setTrackVoices, setTrackVolume, setMasterVolume, setTrackMuted, setTrackPan, setTrackSoloed } from '../project'
+import { createDemoProject } from '../examples'
 import { addAudioTrackWithClip, addSamples, createAudioTrack, addTrack, sessionClipRef, setTrackVolume as setVolume, updateAudioClip, isAudioTrack } from '../project'
 import { diffProject } from './diff-project'
 import { defaultVoiceSettings } from '../project'

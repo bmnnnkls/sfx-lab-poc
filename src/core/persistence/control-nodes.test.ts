@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addNode, connect, createModuleUse, createNode, describeNode, noteGraphFrom, setNodeName } from '../patch'
-import { type InstrumentTrack, createDemoProject, editPatchAt, setTrackPatch } from '../project'
+import { type InstrumentTrack, editPatchAt, setTrackPatch } from '../project'
+import { createDemoProject } from '../examples'
 import { parseProject, serializeProject } from './project-file'
 
 const parseOk = (text: string) => {

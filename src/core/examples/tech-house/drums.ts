@@ -1,5 +1,5 @@
 import type { ModuleLibrary, Patch } from '../../patch'
-import { type NodeSpec, knob, led, octaves, patchOf, resOfQ, useModule } from '../builder'
+import { type NodeSpec, knob, led, octaves, patchOf, useModule } from '../builder'
 import { NOISE_HIT, SOFT_CLIP } from './modules'
 
 /**
@@ -7,8 +7,8 @@ import { NOISE_HIT, SOFT_CLIP } from './modules'
  * to turn (and the panel shows them).
  *
  * Two tricks they share. The envelope node is linear, so multiplying it by itself bends the fall into something much closer to
- * how a drum decays (fast at first, a long tail after). And an envelope's release is set equal to its decay, so a hit rings out
- * its whole length however short the note is.
+ * how a drum decays (fast at first, a long tail after); the envelope's own curve ends its fall at another slope, which is heard.
+ * And an envelope's release is set equal to its decay, so a hit rings out its whole length however short the note is.
  */
 
 /** An envelope multiplied by itself: wires `<env>.out` into both inputs of a multiply called `<shape>`. */
@@ -36,13 +36,13 @@ export const kickPatch = (modules: ModuleLibrary): Patch => {
       dive.node,
       // The dive times `Punch`, in octaves, routed into the ring's cutoff at an octave per unit.
       { id: 'diveOct', type: 'multiply', name: 'Dive in octaves' },
-      { id: 'ring', type: 'filter', name: 'Ring', params: { mode: 0, cutoff: 55, res: resOfQ(7) } },
+      { id: 'ring', type: 'filter', name: 'Ring', params: { mode: 0, cutoff: 55, res: 0.9285714285714286 } },
       { id: 'ampEnv', type: 'envelope', name: 'Length', params: { attack: 0.001, decay: 0.42, sustain: 0, release: 0.42 } },
       fall.node,
       { id: 'tail', type: 'gain', name: 'Tail' },
       // The beater: a few milliseconds of high noise.
       { id: 'clickNoise', type: 'noise', name: 'Beater', params: { colour: 0, level: 1, seed: 11 } },
-      { id: 'clickHp', type: 'filter', name: 'Beater tone', params: { mode: 1, cutoff: 3200, res: resOfQ(0.9) } },
+      { id: 'clickHp', type: 'filter', name: 'Beater tone', params: { mode: 1, cutoff: 3200, res: 0.4444444444444444 } },
       { id: 'clickEnv', type: 'envelope', name: 'Beater time', params: { attack: 0.001, decay: 0.012, sustain: 0, release: 0.012 } },
       { id: 'clickVca', type: 'gain', name: 'Beater level' },
       { id: 'sum', type: 'gain', name: 'Mix' },
@@ -52,7 +52,7 @@ export const kickPatch = (modules: ModuleLibrary): Patch => {
       // The panel.
       knob('tune', 'Tune', { value: 55, min: 38, max: 80, unit: 'Hz', curve: 'log' }),
       knob('punch', 'Punch', { value: 1.5, min: 0, max: 3, unit: 'oct', step: 0.05 }),
-      knob('ringQ', 'Ring', { value: resOfQ(7), min: resOfQ(2), max: resOfQ(16), curve: 'log' }),
+      knob('ringQ', 'Ring', { value: 0.9285714285714286, min: 0.75, max: 0.96875, curve: 'log' }),
       knob('decay', 'Length', { value: 0.42, min: 0.15, max: 0.9, unit: 's', curve: 'log' }),
       knob('click', 'Click', { value: 0.3, min: 0, max: 1 }),
       knob('trim', 'Level', { value: 1.05, min: 0, max: 1.4, locked: true }),
@@ -97,7 +97,7 @@ export interface NoiseVoiceSettings {
   readonly filter: 0 | 1 | 2
   readonly seed: number
   readonly tone: number
-  /** The filter's `res` (its Q written as `resOfQ`, the content's I5 conversion). */
+  /** The filter's `res` (Q is 0.5 / (1 − res)). */
   readonly body: number
   readonly decay: number
   readonly metal: number
@@ -138,16 +138,16 @@ export const noiseVoicePatch = (modules: ModuleLibrary, name: string, v: NoiseVo
 
 /** Closed hat: a tick of high noise, short enough to sit on every sixteenth. */
 export const hatPatch = (modules: ModuleLibrary): Patch =>
-  noiseVoicePatch(modules, 'Closed hat', { filter: 1, seed: 21, tone: 7800, body: resOfQ(0.8), decay: 0.042, metal: 0.55, level: 0.55, range: { tone: [5000, 14000], body: [resOfQ(0.5), resOfQ(1.6)], decay: [0.02, 0.16], metal: [0, 1] } })
+  noiseVoicePatch(modules, 'Closed hat', { filter: 1, seed: 21, tone: 7800, body: 0.375, decay: 0.042, metal: 0.55, level: 0.55, range: { tone: [5000, 14000], body: [0, 0.6875], decay: [0.02, 0.16], metal: [0, 1] } })
 
 /** Open hat: the same noise left to ring, a little darker. */
 export const openHatPatch = (modules: ModuleLibrary): Patch =>
-  noiseVoicePatch(modules, 'Open hat', { filter: 1, seed: 22, tone: 6200, body: resOfQ(0.9), decay: 0.2, metal: 0.6, level: 0.4, range: { tone: [4000, 12000], body: [resOfQ(0.5), resOfQ(1.6)], decay: [0.1, 0.6], metal: [0, 1] } })
+  noiseVoicePatch(modules, 'Open hat', { filter: 1, seed: 22, tone: 6200, body: 0.4444444444444444, decay: 0.2, metal: 0.6, level: 0.4, range: { tone: [4000, 12000], body: [0, 0.6875], decay: [0.1, 0.6], metal: [0, 1] } })
 
 /** Shaker: a band of mid-high noise, softer and longer than the hat. */
 export const shakerPatch = (modules: ModuleLibrary): Patch =>
-  noiseVoicePatch(modules, 'Shaker', { filter: 2, seed: 23, tone: 5200, body: resOfQ(1.1), decay: 0.07, metal: 0, level: 0.4, range: { tone: [3000, 9000], body: [resOfQ(0.6), resOfQ(1.6)], decay: [0.03, 0.18], metal: [0, 0.2] } })
+  noiseVoicePatch(modules, 'Shaker', { filter: 2, seed: 23, tone: 5200, body: 0.5454545454545454, decay: 0.07, metal: 0, level: 0.4, range: { tone: [3000, 9000], body: [0.16666666666666663, 0.6875], decay: [0.03, 0.18], metal: [0, 0.2] } })
 
 /** Clap: a band of mid noise. The clip plays it as three quick hits so it smears like several hands. */
 export const clapPatch = (modules: ModuleLibrary): Patch =>
-  noiseVoicePatch(modules, 'Clap', { filter: 2, seed: 24, tone: 1250, body: resOfQ(1.3), decay: 0.16, metal: 0, level: 1.4, range: { tone: [800, 2800], body: [resOfQ(0.7), resOfQ(1.7)], decay: [0.09, 0.24], metal: [0, 0.1] } })
+  noiseVoicePatch(modules, 'Clap', { filter: 2, seed: 24, tone: 1250, body: 0.6153846153846154, decay: 0.16, metal: 0, level: 1.4, range: { tone: [800, 2800], body: [0.2857142857142857, 0.7058823529411764], decay: [0.09, 0.24], metal: [0, 0.1] } })

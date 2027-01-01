@@ -1,25 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createSamplerPatch, noteGraphFrom } from '../patch'
-import {
-  addModuleUse,
-  addTrack,
-  createDemoProject,
-  createReturnTrack,
-  createTrack,
-  duplicateTrack,
-  editPatchAt,
-  hasMixLoop,
-  mixDependencies,
-  mixRouting,
-  mixesAfter,
-  moduleUsage,
-  patchAt,
-  removeSample,
-  removeTrack,
-  sendableReturns,
-  audioSourceTracks,
-  usedSampleIds,
-} from './index'
+import { addModuleUse, addTrack, createReturnTrack, createTrack, duplicateTrack, editPatchAt, hasMixLoop, mixDependencies, mixRouting, mixesAfter, moduleUsage, patchAt, removeSample, removeTrack, sendableReturns, audioSourceTracks, usedSampleIds } from './index'
+import { createDemoProject } from '../examples'
 import {
   busOf,
   createGroupBus,

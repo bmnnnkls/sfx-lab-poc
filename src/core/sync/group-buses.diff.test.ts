@@ -1,20 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import {
-  type Project,
-  addTrack,
-  createDemoProject,
-  createReturnTrack,
-  groupTrack,
-  moveTrack,
-  setGroupBus,
-  setGroupMuted,
-  setGroupPan,
-  setGroupSend,
-  setGroupSoloed,
-  setGroupVolume,
-  editPatchAt,
-} from '../project'
+import { type Project, addTrack, createReturnTrack, groupTrack, moveTrack, setGroupBus, setGroupMuted, setGroupPan, setGroupSend, setGroupSoloed, setGroupVolume, editPatchAt } from '../project'
+import { createDemoProject } from '../examples'
 import { diffProject } from './diff-project'
 
 /** The demo with a return, and Bass in a group with a bus. */

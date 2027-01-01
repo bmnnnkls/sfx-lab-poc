@@ -5,7 +5,8 @@ import { type ControlOwner, controlGraph } from '../control'
 import type { ModuleDefinition, Patch } from '../patch'
 import { exampleProjects, loadFactoryModule } from '../examples'
 import { type AssetPayload, assetSignature } from '../preset'
-import { type Project, addTrack, busGroups, createAudioTrack, createDemoProject, createEmptyProject, createReturnTrack, createTrack, groupTrack } from '../project'
+import { type Project, addTrack, busGroups, createAudioTrack, createEmptyProject, createReturnTrack, createTrack, groupTrack } from '../project'
+import { createDemoProject } from '../examples'
 import { graphShape } from './clips'
 
 /*
@@ -15,7 +16,7 @@ import { graphShape } from './clips'
  * clip's lane carries (`graphShape`) of each; the examples, the demo project, the Starters, a project of the default graphs
  * (an instrument, an audio and a return track, a bus group), and every signature the Factory catalog holds. The expectation
  * was taken from HEAD (4edb99d) before the field changed (`fixtures/shipped-signatures.json`, each signature's sha256). Ids
- * made with `createId` come from a seeded `Math.random`, so the demo project and the default graphs sign the same each run.
+ * made with `createId` come from a seeded `Math.random`, so the default graphs sign the same each run.
  * Written again at I3b step 5, which rewired the content (signatures hold port ids): 131 of the 272 moved, the graphs holding a
  * bound or routed oscillator or a routed cutoff, every asset of the two examples (an asset carries the project's modules, and the
  * Organ, the Mallet and *Scale note* were rewired), and their Factory revisions; the Pad's and the Stab's voice count went to 16.
@@ -27,7 +28,13 @@ import { graphShape } from './clips'
  * it, were retaken in a second fixture (`fixtures/shipped-signatures-i5-step6.json`), over the two before; every other one holds.
  * Catalog and bundle 3 sign a node's channel override and its `whenInactive` under their own keys and an XY pad's ranges: every
  * signature moved, and all of them were taken again in one fixture (`fixtures/shipped-signatures-v3.json`, `WRITE_SIGNATURES=1`),
- * which the content is held to now; the three before it are what the content signed at catalog 2.
+ * which the content was held to; the three before it are what the content signed at catalog 2.
+ * I6 steps 7 to 10 rebuilt Low Light, Glass Rain, the Starters and the demo project: 127 of the 272 moved, and only those are in
+ * `fixtures/shipped-signatures-i6-content.json` (`WRITE_SIGNATURES=1` writes it); every other one holds as catalog 3's fixture has
+ * it, which the test shows by merging the two. The two examples' graphs moved where nodes went or were rewired (5 and 13), and every
+ * asset of theirs did (43 and 30), since an asset carries its project's modules; the Starters moved 6 graphs and 6 assets, and 14
+ * Factory revisions. The demo's graphs sign as before, but its 10 assets moved: they hold node ids, which the builder fixes now,
+ * and the modules of the rebuilt project.
  */
 
 /** A seeded stand-in for `Math.random` (a 32-bit LCG), so the ids a project is built with are the same on every run. */
@@ -137,6 +144,8 @@ const RETAKEN_STEP_6 = new URL('./fixtures/shipped-signatures-i5-step6.json', im
 
 const AT_CATALOG_3 = new URL('./fixtures/shipped-signatures-v3.json', import.meta.url)
 
+const I6_CONTENT = new URL('./fixtures/shipped-signatures-i6-content.json', import.meta.url)
+
 /** What the shipped graphs signed at catalog 2: the first fixture, with what I5 steps 5 and 6 retook over it. */
 const atCatalog2 = (): Record<string, string> => ({ ...read(FIXTURE), ...read(RETAKEN), ...read(RETAKEN_STEP_6) })
 
@@ -175,11 +184,19 @@ const resKeys = async (): Promise<Set<string>> => {
 }
 
 describe('the shipped graphs', () => {
-  it('sign as the fixture taken at catalog 3 holds', async () => {
+  it('sign as the fixtures hold: the catalog 3 one, and over it what I6 steps 7 to 10 moved', async () => {
     const signatures = await shippedSignatures()
-    if (process.env.WRITE_SIGNATURES === '1') writeFileSync(AT_CATALOG_3, `${JSON.stringify(signatures, null, 1)}\n`)
+    const atCatalog3 = read(AT_CATALOG_3)
+    // Only the signatures that differ from catalog 3 (or are new) are stored, so the fixture shows what moved.
+    if (process.env.WRITE_SIGNATURES === '1') {
+      const moved = Object.fromEntries(Object.entries(signatures).filter(([key, value]) => value !== atCatalog3[key]))
+      writeFileSync(I6_CONTENT, `${JSON.stringify(moved, null, 1)}\n`)
+    }
+    const moved = read(I6_CONTENT)
     expect(Object.keys(signatures).length).toBeGreaterThan(100)
-    expect(signatures).toEqual(read(AT_CATALOG_3))
+    // Every stored one moved (none repeats catalog 3's), and every other one still signs as it did.
+    for (const [key, value] of Object.entries(moved)) expect(value, key).not.toBe(atCatalog3[key])
+    expect(signatures).toEqual({ ...atCatalog3, ...moved })
   })
 
   it('moved, every one, at catalog 3, and the graphs that signed alike before sign alike now, and only those', () => {
