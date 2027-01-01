@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { addTrack, createDemoProject, createReturnTrack, groupTrack, moveTrack, setGroupCollapsed, setTrackHidden, trackRows } from '../project'
+import { addTrack, createReturnTrack, groupTrack, moveTrack, setGroupCollapsed, setTrackHidden, trackRows } from '../project'
+import { createDemoProject } from '../examples'
 import type { Project } from '../project'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'

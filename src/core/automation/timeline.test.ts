@@ -1,22 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ControlOwner, ControlTarget } from '../control'
-import {
-  addTrack,
-  createArrangementClip,
-  createClip,
-  createDemoProject,
-  createReturnTrack,
-  createTrack,
-  duplicateTrack,
-  MAX_TIMELINE_BEATS,
-  removeGroup,
-  removeTrack,
-  setGroupBus,
-  ungroup,
-  updateArrangementClip,
-  withViewOf,
-  type Project,
-} from '../project'
+import { addTrack, createArrangementClip, createClip, createReturnTrack, createTrack, duplicateTrack, MAX_TIMELINE_BEATS, removeGroup, removeTrack, setGroupBus, ungroup, updateArrangementClip, withViewOf, type Project } from '../project'
+import { createDemoProject } from '../examples'
 import {
   setTimelineLanes,
   setTimelineLanesOpen,

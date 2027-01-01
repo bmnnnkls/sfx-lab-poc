@@ -1,6 +1,6 @@
 # Status
 
-Where the project stands, in one page. Updated 2026-12-21. Update it whenever a round or a piece of work lands
+Where the project stands, in one page. Updated 2027-01-01. Update it whenever a round or a piece of work lands
 (see [dev/doc-workflow.md](dev/doc-workflow.md)).
 
 ## Branches and releases
@@ -215,9 +215,10 @@ fade, the predelay's jump, a sub-bass thump at a mute and an LFO on a reused voi
    bytes gate beside its fingerprint; 17: an outside review's eight findings, six fixed before the merge and two before
    the tag), rows 9, 10, 12 and 13 open). Part A, steps 1 to 6, is done with the merge: the deploy by tag, v16
    strict, the bump (catalog and bundle 3), a visitor of the old site, the goldens in `npm test` and the preset gate
-   (`npm run test:gate`), in CI too, and six of the review's findings fixed (step 5a). Part B, steps 7 to 17 (the content rebuilt, the engine's
-   leftovers, the measured listening pass, the showcase, the modulation UI, the docs, the owner's hand testing and the
-   release), is next, on `main`. The UI is left to coarse proposals in each plan
+   (`npm run test:gate`), in CI too, and six of the review's findings fixed (step 5a). Part B is under way:
+   steps 7 to 10, the shipped content rebuilt on routes and the new parameters, are done (26 of 61 renders moved, all the same by
+   the hearing measures; nobody has listened). Steps 11 to 17 (the engine's leftovers, the measured listening pass, the showcase, the modulation UI, the docs, the owner's hand testing and the
+   release) are next. The UI is left to coarse proposals in each plan
    and a review after the engine work. The PI prepares the flagship synth and its Factory library
    ([report](active/REPORT-flagship-synth.md), BACKLOG X2).
 2. **Round 13b: the design pass**, after the PI

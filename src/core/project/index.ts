@@ -150,7 +150,6 @@ export {
   sendTargetsOf,
   sendableReturns,
 } from './mix-order'
-export { createDemoProject } from './demo-project'
 export {
   DEFAULT_VELOCITY,
   MAX_PITCH,

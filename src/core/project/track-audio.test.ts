@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import {
-  addTrack, audioSourceTracks, audioSourcesOf, createAudioTrack, createDemoProject, createReturnTrack, editPatchAt, groupNodesAsModule,
-  mixDependencies, mixesAfter, removeTrack, sendableReturns, setTrackSend,
-} from './index'
+import { addTrack, audioSourceTracks, audioSourcesOf, createAudioTrack, createReturnTrack, editPatchAt, groupNodesAsModule, mixDependencies, mixesAfter, removeTrack, sendableReturns, setTrackSend } from './index'
+import { createDemoProject } from '../examples'
 import type { Project } from './types'
 
 const demo = createDemoProject()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDefaultFxGraph, randomizeParams } from '../patch'
+import { type Patch, createDefaultFxGraph, randomizeParams } from '../patch'
 import type { Project } from '../project'
 import { findExampleProject } from '.'
 import { LOW_LIGHT_TEMPO } from './tech-house'
@@ -29,6 +29,50 @@ describe('Low Light', () => {
     expect(uses('low-light-kick-duck')).toBeGreaterThanOrEqual(5)
     expect(uses('low-light-soft-clip')).toBe(2)
     expect(uses('low-light-organ')).toBe(1)
+  })
+
+  it('modulates with routes: a helper node is left only where a wire cannot do its work, each named here', () => {
+    const graphs: Array<[string, Patch]> = [
+      ...project.tracks.flatMap((track): Array<[string, Patch]> => [...(track.kind === 'instrument' ? [[track.id, track.patch] as [string, Patch]] : []), [`${track.id} fx`, track.fx]]),
+      ['master', project.master.fx],
+      ...project.modules.map((module): [string, Patch] => [module.id, module.patch]),
+    ]
+    /** The nodes of a type with a wire into a socket of one of these parameters, as `graph node`. */
+    const into = (type: string, ports: readonly string[], routes: boolean) =>
+      graphs.flatMap(([name, graph]) =>
+        graph.nodes.filter((node) => node.type === type && graph.connections.some((wire) => wire.from.node === node.id && ports.includes(wire.to.port) && (wire.role === 'route' || !routes))).map((node) => `${name} ${node.id}`),
+      )
+    // Each multiplies by a knob of the panel (Punch, Drop, Pluck, Snap, Sweep), and a route's depth is a constant.
+    expect(into('multiply', ['param:cutoff', 'param:pitch'], true)).toEqual(['kick n_diveOct', 'tok n_dropSt', 'bass n_pluckOct', 'stab n_snapOct', 'arp n_pluckOct', 'riser n_riseOct'])
+    // The knocks' overtone and the organ's 2' lie past the detune's octave; the organ's Pitch is the module's one input for five sines.
+    expect(into('add', ['param:pitch'], false)).toEqual(['tok n_overtoneRatio', 'low-light-organ pitch', 'low-light-organ brightRatio'])
+    expect(into('mapRange', ['param:cutoff'], false)).toEqual([])
+  })
+
+  it('has a DJ filter that is out of the way in the middle and takes the lows or the highs away at its ends', { timeout: SLOW }, () => {
+    const turned = (value: number) => {
+      const fx = { ...project.master.fx, nodes: project.master.fx.nodes.map((node) => (node.id === 'master_dj' ? { ...node, params: { ...node.params, value } } : node)) }
+      const { left } = renderScene({ ...project, master: { ...project.master, fx } }, 6, 1)
+      // The step from frame to frame holds the highs, the mean over 64 frames (a null at 750 Hz) the lows.
+      let highs = 0
+      let lows = 0
+      for (let i = 64; i < left.length; i += 64) {
+        let mean = 0
+        for (let k = 0; k < 64; k++) {
+          highs += ((left[i - k] as number) - (left[i - k - 1] as number)) ** 2
+          mean += (left[i - k] as number) / 64
+        }
+        lows += mean * mean
+      }
+      return { highs: 10 * Math.log10(highs), lows: 10 * Math.log10(lows) }
+    }
+    const middle = turned(0)
+    const closed = turned(-1)
+    const opened = turned(1)
+    expect(closed.highs).toBeLessThan(middle.highs - 12)
+    expect(closed.lows).toBeGreaterThan(middle.lows - 6)
+    expect(opened.lows).toBeLessThan(middle.lows - 12)
+    expect(opened.highs).toBeGreaterThan(middle.highs - 6)
   })
 
   it('plays: finite, audible and with headroom, in its first scene and its busiest', { timeout: SLOW }, () => {

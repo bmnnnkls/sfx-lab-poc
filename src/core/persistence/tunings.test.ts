@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { type InstrumentTrack, createDemoProject, importTuning, setProjectTuning, setTrackTuning } from '../project'
+import { type InstrumentTrack, importTuning, setProjectTuning, setTrackTuning } from '../project'
+import { createDemoProject } from '../examples'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 

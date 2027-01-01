@@ -316,6 +316,14 @@ describe('architecture', () => {
     expect(violations).toEqual([])
   })
 
+  it('keeps core/project from importing core/examples, which builds on it (an import loop)', () => {
+    const projectRoot = join(SRC, 'core', 'project')
+    const violations = sourceFiles
+      .filter((file) => file.startsWith(projectRoot + sep) && !/\.test\.tsx?$/.test(file))
+      .flatMap((file) => importsOf(file).filter((s) => /(^|\/)examples(\/|$)/.test(s)).map((s) => `${relative(SRC, file)} imports ${s}`))
+    expect(violations).toEqual([])
+  })
+
   it('keeps every browser spec in a folder that a Playwright project runs', () => {
     const browser = resolve(import.meta.dirname, 'browser')
     const specs = (readdirSync(browser, { recursive: true }) as string[]).filter((file) => file.endsWith('.spec.ts'))

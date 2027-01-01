@@ -29,8 +29,8 @@ import { MANIFEST_FILE, decodeWavFloat, readFingerprintFile, readManifest, readW
  *     distance; a render that throws, or a manifest that does not match the set, still fails.
  * Every run prints the summary of `golden-report.ts`: how many over, how many failed on their bytes alone, the worst ratios, the cells that moved, how many renders give
  * the manifest's bytes, and the platform.
- * Without the manifest `docs/measurements/engine-pi-i5/references.json` (`MEASUREMENTS_CAMPAIGN`; I4b's and I0's sets stay beside
- * it, in `engine-pi-i4b/` and `engine-pi-i0/`) there is nothing to check, and the run fails saying so.
+ * Without the manifest `docs/measurements/engine-pi-i6/references.json` (`MEASUREMENTS_CAMPAIGN`; I5's and I0's sets stay beside
+ * it, in `engine-pi-i5/` and `engine-pi-i0/`) there is nothing to check, and the run fails saying so.
  * Docs: docs/archive/engine-pi/PLAN-engine-pi-i0-safety-net.md.
  */
 

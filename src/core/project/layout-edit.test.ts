@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addTrack, createDemoProject, createReturnTrack, createTrack, setGroupBus } from './index'
+import { addTrack, createReturnTrack, createTrack, setGroupBus } from './index'
+import { createDemoProject } from '../examples'
 import { setGroupLayout } from './group-bus'
 import { setTrackLayout } from './edit'
 import type { Project } from './types'

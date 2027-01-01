@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { type ModuleDefinition, type ModuleLibrary, type Patch, createDefaultFxGraph, createDefaultNoteGraph, createDefaultPatch, createSamplerPatch, describeNode, exampleModules } from '../patch'
-import { createDemoProject } from '../project'
+import { createDemoProject } from './demo-project'
 import { exampleProjects, loadFactoryModule } from '.'
 
 /*

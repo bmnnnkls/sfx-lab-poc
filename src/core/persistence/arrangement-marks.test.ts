@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { MAX_ARRANGEMENT_MARKERS, MAX_TIMELINE_BEATS, createDemoProject } from '../project'
+import { MAX_ARRANGEMENT_MARKERS, MAX_TIMELINE_BEATS } from '../project'
+import { createDemoProject } from '../examples'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 import { sanitizeArrangementMarks } from './sanitize-arrangement'

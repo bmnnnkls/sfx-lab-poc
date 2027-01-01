@@ -1,7 +1,8 @@
 import type { BounceResult } from '../../engine'
 import { type LibraryCatalog, type LibraryItem, insertLibraryAsset } from '../../library'
 import { randomizeParams } from '../../patch'
-import { createClip, createDemoProject, createNote } from '../../project'
+import { createClip, createNote } from '../../project'
+import { createDemoProject } from '../demo-project'
 import { renderScene } from '../test-helpers'
 
 /*

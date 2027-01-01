@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addTrack, createAudioTrack, createReturnTrack, createDemoProject, removeTrack, setTrackSend, setTrackVolume } from './index'
+import { addTrack, createAudioTrack, createReturnTrack, removeTrack, setTrackSend, setTrackVolume } from './index'
+import { createDemoProject } from '../examples'
 import { commit, createHistory, undo } from '../history'
 import type { Project } from './types'
 

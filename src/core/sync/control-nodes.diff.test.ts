@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { BUILD_UNITS_PER_BLOCK, Engine, type EngineCommand } from '../engine'
 import { type ModuleDefinition, type Patch, type RoutePolarity, addNode, connect, createModuleUse, createNode, flattenPatch, groupIntoModule, moveNode, movePanelControl, noteGraphFrom, resizePanelControl, setNodeName, setNodeParam, setPanelShow } from '../patch'
-import { type InstrumentTrack, type Project, createDemoProject, createEmptyProject, editPatchAt, groupNodesAsModule, setTrackPatch } from '../project'
+import { type InstrumentTrack, type Project, createEmptyProject, editPatchAt, groupNodesAsModule, setTrackPatch } from '../project'
+import { createDemoProject } from '../examples'
 import { diffProject } from './diff-project'
 
 const project = createDemoProject()

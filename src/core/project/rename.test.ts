@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { commit, createHistory, undo } from '../history'
 import { parseProject, serializeProject } from '../persistence'
-import { createDemoProject } from './demo-project'
+import { createDemoProject } from '../examples'
 import { NAME_LIMITS, setClipName, setSampleName, setSceneName, setTrackName } from './rename'
 import type { Project } from './types'
 

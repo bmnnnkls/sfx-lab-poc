@@ -1,5 +1,5 @@
 import type { ModuleDefinition } from '../../patch'
-import { knob, moduleOf } from '../builder'
+import { knob, moduleOf, semitones } from '../builder'
 
 /**
  * The modules "Glass Rain" is built from. Three small ideas, each written once and used wherever the piece needs it:
@@ -20,9 +20,9 @@ export const CHANCE = 'glass-rain-chance'
  * low and rise, the way a drop of water sounds. Release equals decay, so a note rings its whole length however short the gate is.
  *
  * The ratios are pitches: the modulator's ratio and the carrier's bend (`1 − Bend · fall²`, a ratio of the frequency) each go
- * through *Ratio to semitones* and are added to the pitch. The modulation is linear FM into the carrier's `fm` input, a share of
- * the carrier's frequency (I5 step 5): the modulator times the index, falling with the envelope, so the index means the same on
- * every note.
+ * through *Ratio to semitones* and a route in semitones, on top of the pitch. The modulation is linear FM into the carrier's `fm`
+ * input, a share of the carrier's frequency (I5 step 5): the modulator times the index, falling with the envelope, so the index
+ * means the same on every note.
  */
 const mallet = (): ModuleDefinition =>
   moduleOf({
@@ -36,7 +36,6 @@ const mallet = (): ModuleDefinition =>
       knob('decay', 'Decay', { value: 0.5, min: 0.1, max: 1.2, unit: 's', curve: 'log' }),
       knob('bend', 'Bend', { value: 0, min: 0, max: 0.2 }),
       { id: 'ratioSt', type: 'ratioToSemitones', name: 'Ratio in semitones' },
-      { id: 'modPitch', type: 'add', name: 'Modulator pitch' },
       { id: 'mod', type: 'oscillator', name: 'Modulator', params: { waveform: 0 } },
       { id: 'indexEnv', type: 'envelope', name: 'Brightness fall', params: { attack: 0.001, sustain: 0 } },
       { id: 'indexShape', type: 'multiply', name: 'Brightness fall (squared)' },
@@ -46,7 +45,6 @@ const mallet = (): ModuleDefinition =>
       { id: 'flatten', type: 'multiply', name: 'Starts low' },
       { id: 'start', type: 'subtract', name: '1 minus that', params: { a: 1 } },
       { id: 'bendSt', type: 'ratioToSemitones', name: 'Bend in semitones' },
-      { id: 'carrierPitch', type: 'add', name: 'Carrier pitch' },
       { id: 'carrier', type: 'oscillator', name: 'Carrier', params: { waveform: 0 } },
       { id: 'ampEnv', type: 'envelope', name: 'Fall', params: { attack: 0.001, sustain: 0 } },
       { id: 'ampShape', type: 'multiply', name: 'Fall (squared)' },
@@ -55,10 +53,9 @@ const mallet = (): ModuleDefinition =>
       { id: 'out', type: 'gain', name: 'Level', params: { gain: 0.5 } },
     ],
     wires: [
-      'pitch.out>modPitch.a',
+      'pitch.out>mod.param:pitch',
       'ratio.out>ratioSt.ratio',
-      'ratioSt.out>modPitch.b',
-      'modPitch.out>mod.param:pitch',
+      `ratioSt.out>mod.param:pitch@${semitones(1)}`,
       'gate.out>indexEnv.gate',
       'gate.out>ampEnv.gate',
       'decay.out>indexEnv.param:decay',
@@ -77,9 +74,8 @@ const mallet = (): ModuleDefinition =>
       'bend.out>swing.b',
       'swing.out>start.b',
       'start.out>bendSt.ratio',
-      'pitch.out>carrierPitch.a',
-      'bendSt.out>carrierPitch.b',
-      'carrierPitch.out>carrier.param:pitch',
+      'pitch.out>carrier.param:pitch',
+      `bendSt.out>carrier.param:pitch@${semitones(1)}`,
       'wobble.out>carrier.fm',
       'ampEnv.out>ampShape.a',
       'ampEnv.out>ampShape.b',

@@ -92,8 +92,10 @@ test('a brace drawn in the mark lane resizes by its end, loops on ⟳ Loop, and 
   const playhead = arrangement.getByTestId('arrangement-playhead')
   const beat = () => playhead.evaluate((element) => parseFloat((element as HTMLElement).style.left) / 24)
   await arrangement.getByRole('button', { name: 'Play arrangement', exact: true }).click()
-  await expect.poll(beat, { timeout: 10_000 }).toBeGreaterThan(5)
-  await expect.poll(beat, { timeout: 10_000 }).toBeLessThan(4)
+  // Read often: the loop takes 2.2 s, and a look a second (the default once it waits) can miss the beat after 5 on every pass.
+  const often = { timeout: 10_000, intervals: [100] }
+  await expect.poll(beat, often).toBeGreaterThan(5)
+  await expect.poll(beat, often).toBeLessThan(4)
   expect(await beat()).toBeGreaterThanOrEqual(2)
   await arrangement.getByRole('button', { name: 'Stop', exact: true }).click()
 

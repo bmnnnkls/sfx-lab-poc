@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { BOUNCE_CHUNK_FRAMES, Bounce, type BounceOptions, DEFAULT_MAX_TAIL } from '../../src/core/engine'
 import { findExampleProject, loadFactoryModule } from '../../src/core/examples'
 import { type Patch, noteGraphFrom } from '../../src/core/patch'
-import { type Project, addTrack, createClip, createDemoProject, createEmptyProject, createNote, createTrack, setClipAt } from '../../src/core/project'
+import { type Project, addTrack, createClip, createEmptyProject, createNote, createTrack, setClipAt } from '../../src/core/project'
+import { createDemoProject } from '../../src/core/examples'
 import type { AutomationLane } from '../../src/core/automation'
 
 /*

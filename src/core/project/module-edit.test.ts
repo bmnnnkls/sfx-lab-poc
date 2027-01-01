@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { MODULE_NODE_TYPE, createNode, addNode, connect, exposeKnob, setModulePatch, setNodeParam } from '../patch'
-import { addSamples, addTrack, createAudioTrack, createDemoProject, removeSample } from '../project'
+import { addSamples, addTrack, createAudioTrack, removeSample } from '../project'
+import { createDemoProject } from '../examples'
 import {
   addModuleUse,
   editPatchAt,

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { type Project, createDemoProject, groupTrack, livePins, pinKey, pinPanel, setGroupBus, setPinCollapsed } from '../project'
+import { type Project, groupTrack, livePins, pinKey, pinPanel, setGroupBus, setPinCollapsed } from '../project'
+import { createDemoProject } from '../examples'
 import { CURRENT_VERSION } from './format'
 import { parseProject, serializeProject } from './project-file'
 

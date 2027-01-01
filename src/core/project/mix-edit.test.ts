@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { commit, createHistory, undo } from '../history'
-import {
-  addTrack,
-  createDemoProject,
-  createReturnTrack,
-  panOf,
-  setMasterVolume,
-  setTrackMuted,
-  setTrackPan,
-  setTrackSoloed,
-} from './index'
+import { addTrack, createReturnTrack, panOf, setMasterVolume, setTrackMuted, setTrackPan, setTrackSoloed } from './index'
+import { createDemoProject } from '../examples'
 
 const ret = createReturnTrack('Return A')
 const project = addTrack(createDemoProject(), ret)

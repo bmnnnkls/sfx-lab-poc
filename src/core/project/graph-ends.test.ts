@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import { addAudioTrackWithClip, addTrack, createDemoProject, createReturnTrack, createTrack, setGroupBus } from './index'
+import { addAudioTrackWithClip, addTrack, createReturnTrack, createTrack, setGroupBus } from './index'
+import { createDemoProject } from '../examples'
 import { graphEnds } from './graph-ends'
 import { setGroupLayout } from './group-bus'
 import { setTrackLayout } from './edit'

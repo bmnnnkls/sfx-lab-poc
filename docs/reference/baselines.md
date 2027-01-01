@@ -744,7 +744,8 @@ the quality figures and their commands: [measurements/engine-pi-i5](../measureme
 
 The sound of the shipped content is held by the golden renders: 61 renders (both examples' scenes, the demo project's,
 the Starters' tracks and the Factory's items), each with a fingerprint and its bytes' sha256 in git and a WAV outside it;
-`npm test` holds every render to its fingerprint and its bytes ([verification](../dev/verification.md#golden-renders)). I5's set, the current one (taken at `699f763`, step 13), is in
+`npm test` holds every render to its fingerprint and its bytes ([verification](../dev/verification.md#golden-renders)). I6's set, the current one (taken at `975494b`, after the content rebuild), is in
+[measurements/engine-pi-i6](../measurements/engine-pi-i6/README.md) (26 renders moved by the rebuilt content, all the same by the hearing measures); I5's (taken at `699f763`, step 13) is in
 [measurements/engine-pi-i5](../measurements/engine-pi-i5/README.md) (51 renders moved by the band-limited oscillator, 50 by the
 state-variable filter, none by the denormal flush, *organ stab* by four spare voices: [step 5](../measurements/engine-pi-i5/step-5-moved-renders.md),
 [step 6](../measurements/engine-pi-i5/step-6-moved-renders.md), [step 10](../measurements/engine-pi-i5/step-10-moved-renders.md),

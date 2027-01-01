@@ -141,7 +141,8 @@ const noiseHit = (): ModuleDefinition => {
 
 /**
  * Organ: five sine drawbars at harmonics of the pitch it is given (a note number, on `Pitch`; ADR-0003): 16' (an octave below), 8'
- * (the pitch), 5 1/3' (a fifth above), 4' (an octave up) and 2' (two octaves up), each its ratio in semitones added to the pitch.
+ * (the pitch), 5 1/3' (a fifth above), 4' (an octave up) and 2' (two octaves up), each its ratio as the sine's detune. The 2' is past
+ * the detune's octave, so its two octaves are added to the pitch.
  * Pull them out for a hollow, a round or a bright stab. Sines only, so there is nothing to alias however high a chord goes.
  */
 const organ = (): ModuleDefinition => {
@@ -156,13 +157,15 @@ const organ = (): ModuleDefinition => {
   const nodes: NodeSpec[] = [{ id: 'pitch', type: 'add', name: 'Pitch in', params: { a: 57, b: 0 } }]
   const wires: string[] = []
   for (const bar of bars) {
+    const cents = 100 * semitonesOf(bar.ratio)
+    const inReach = Math.abs(cents) <= 1200
+    if (!inReach) nodes.push({ id: `${bar.id}Ratio`, type: 'add', name: `${bar.label} pitch`, params: { b: semitonesOf(bar.ratio) } })
     nodes.push(
-      { id: `${bar.id}Ratio`, type: 'add', name: `${bar.label} pitch`, params: { b: semitonesOf(bar.ratio) } },
-      { id: `${bar.id}Osc`, type: 'oscillator', name: `${bar.label} sine`, params: { waveform: 0 } },
+      { id: `${bar.id}Osc`, type: 'oscillator', name: `${bar.label} sine`, params: { waveform: 0, detune: inReach ? cents : 0 } },
       knob(`${bar.id}Level`, bar.label, { value: bar.level, min: 0.05, max: 1 }),
       { id: `${bar.id}Vca`, type: 'gain', name: `${bar.label} level` },
     )
-    wires.push(`pitch.out>${bar.id}Ratio.a`, `${bar.id}Ratio.out>${bar.id}Osc.param:pitch`, `${bar.id}Osc.out>${bar.id}Vca.in`, `${bar.id}Level.out>${bar.id}Vca.param:gain`, `${bar.id}Vca.out>sum.in`)
+    wires.push(...(inReach ? [`pitch.out>${bar.id}Osc.param:pitch`] : [`pitch.out>${bar.id}Ratio.a`, `${bar.id}Ratio.out>${bar.id}Osc.param:pitch`]), `${bar.id}Osc.out>${bar.id}Vca.in`, `${bar.id}Level.out>${bar.id}Vca.param:gain`, `${bar.id}Vca.out>sum.in`)
   }
   nodes.push({ id: 'sum', type: 'gain', name: 'Sum', params: { gain: 0.34 } })
   return moduleOf({ id: ORGAN, name: 'Organ', nodes, wires, inputs: [{ label: 'Pitch', at: 'pitch.a' }], outputs: [{ label: 'Out', at: 'sum.out' }] })

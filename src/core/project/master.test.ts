@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import { addTrack, createDemoProject, createEmptyProject, createReturnTrack, editPatchAt, groupNodesAsModule, moduleUsage, patchAt, removeModule, removeSample, removeTrack, addSamples } from './index'
+import { addTrack, createEmptyProject, createReturnTrack, editPatchAt, groupNodesAsModule, moduleUsage, patchAt, removeModule, removeSample, removeTrack, addSamples } from './index'
+import { createDemoProject } from '../examples'
 
 const demo = createDemoProject()
 

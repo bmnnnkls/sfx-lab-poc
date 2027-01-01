@@ -2,23 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { createSamplerPatch } from '../patch'
 import { type AssetRevision, type ProjectPreset, assetSignature } from '../preset'
 import { type SampleEdit, type SampleInfo, originalInfo, revertBlocked, revertRemap, sampleRemap, setLoop } from '../sample'
-import {
-  type AudioClip,
-  type AudioTrack,
-  type InstrumentTrack,
-  type Project,
-  SAMPLE_USES,
-  createArrangementClip,
-  createAudioClip,
-  createAudioTrack,
-  createDemoProject,
-  createGroupBus,
-  createTrack,
-  projectSampleDependencies,
-  removeSample,
-  replaceSample,
-  usedSampleIds,
-} from '.'
+import { type AudioClip, type AudioTrack, type InstrumentTrack, type Project, SAMPLE_USES, createArrangementClip, createAudioClip, createAudioTrack, createGroupBus, createTrack, projectSampleDependencies, removeSample, replaceSample, usedSampleIds } from '.'
+import { createDemoProject } from '../examples'
 
 /** A 1 s sample at 1000 Hz: 1000 frames, so fractions read as frames / 1000. */
 const info = (id: string, extra: Partial<SampleInfo> = {}): SampleInfo => ({

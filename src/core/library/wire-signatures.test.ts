@@ -137,11 +137,12 @@ describe('signatures of frozen graphs as a lane and as an instrument', () => {
  * Rain's lane held. Its rework wrote the curve the knobs bound to `res` over a range from 0 have (linear: a log curve needs a minimum
  * above 0), so Low Light's shapes moved again (0882ff4944f040e2 after the rename); nothing else did. Catalog 3 signs a node in
  * another shape, so all four moved (Low Light 52eaf963382eda75 / 99757446bdb6cd7d and Glass Rain 810a57aea725c222 /
- * 0d8b4a626acf9ef9 before).
+ * 0d8b4a626acf9ef9 before). I6 steps 8 and 9 rebuilt the two examples: Low Light's shapes moved (b1810e7c7d04affd before) and its lane
+ * held; Glass Rain's shapes and lane moved (5ab37d995d3837ad and 4791f02959efb4a3 before).
  */
 const AT_I3B_STEP_5: Readonly<Record<string, { graphs: number; shapes: string; lane: string }>> = {
-  'low-light': { graphs: 29, shapes: 'b1810e7c7d04affd', lane: '649b7d411a827368' },
-  'glass-rain': { graphs: 20, shapes: '5ab37d995d3837ad', lane: '4791f02959efb4a3' },
+  'low-light': { graphs: 29, shapes: 'ea98116697a22a9c', lane: '649b7d411a827368' },
+  'glass-rain': { graphs: 20, shapes: '7ef43f072b0ab029', lane: 'e91136bbc3fd6a91' },
 }
 
 describe('signatures of the examples', () => {

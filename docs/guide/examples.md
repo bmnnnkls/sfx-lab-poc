@@ -82,7 +82,7 @@ Six scenes, from fog to storm and back. Nobody typed the melodies here: the clip
 * **The drops** are the same idea with a *Geiger* counter as the clock: a random click draws a position on the scale, the *Mallet* sounds it with a *Bend* (it starts a little low and rises, the way a drop of water does).
 * **Everything agrees.** Every note of the pad's chords and of the sub is in the scale the generative parts play, so no matter what the dice do, nothing clashes. The root of a part is a *locked* knob on its panel (Randomize leaves it), and *Octave* is free.
 * **The rain** is two Geiger counters (fine patter, high-passed; rarer, longer splashes, low-passed); its **Effects** tab widens it by sending the mono rain to the left and, a few milliseconds late, to the right (a *Control delay*: the Haas effect). Every other part has a Perlin wander into a *Pan* there.
-* **Why a voice ends with a Gain.** A self-playing voice keeps ticking after its note ends unless something closes it, so each one passes through a Gain whose CV is an envelope on the note's gate (times the note's velocity, which is how a clip sets the loudness of a scene).
+* **Why a voice ends with a Gain.** A self-playing voice keeps ticking after its note ends unless something closes it, so each one passes through a Gain whose CV is an envelope on the note's gate (its *Velocity* at 1, so the note's velocity scales it, which is how a clip sets the loudness of a scene).
 * **Safe to Randomize.** Every node except the controls and the sources of chance is locked, the knobs have musical ranges, and a test rolls every instrument and requires sound that is finite, audible and not blown up. The scenes run from about -23 LUFS (the fog) to -15 (the storm).
 
 ---

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createNode, type ModuleDefinition, type Patch, setNodeName } from '../patch'
-import { createDemoProject, editPatchAt, groupNodesAsModule, unlinkModuleNode, type Project } from '../project'
+import { editPatchAt, groupNodesAsModule, unlinkModuleNode, type Project } from '../project'
+import { createDemoProject } from '../examples'
 import { parseProject, serializeProject } from '../persistence'
 import { diffProject } from '../sync'
 import { controlTargetForGraphParam, controlFromNormalized, controlToNormalized, editControlBase, enumerateAutomationTargets, enumerateControlTargets, effectiveControlReadouts, projectWithControlValues, remapControlTarget, remapControlValues, resolveControlTarget, type ControlTarget } from './index'

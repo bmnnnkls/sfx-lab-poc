@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { addTrack, createAudioTrack, createEmptyProject, createReturnTrack, removeTrack } from './edit'
-import { createDemoProject } from './demo-project'
+import { createDemoProject } from '../examples'
 import { setGroupBus } from './group-bus'
 import { MAX_PINS, type PanelPin, canPin, livePins, movePin, pinKey, pinPanel, pinTarget, pinnedGraph, setPinCollapsed, unpinPanel, withPinsOf } from './pins'
 import { groupTrack, removeGroup, ungroup, withViewOf } from './track-groups'

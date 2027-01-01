@@ -6,6 +6,8 @@ against later are in [reference/baselines.md](../reference/baselines.md).
 
 | Campaign | When | What it holds |
 |---|---|---|
+| [engine-pi-i6](engine-pi-i6/README.md) | 2027-01-01 | I6, the folder's overview: the working reference set, and the scenes' CPU under the rebuilt content, no row higher beyond the noise |
+| [engine-pi-i6/steps-7-to-10-moved-renders](engine-pi-i6/steps-7-to-10-moved-renders.md) | 2027-01-01 | I6 steps 7 to 10, the renders the content rebuild moved: of 61, 35 identical, 26 moved and the same by the hearing measures; the extreme keys and two live knobs that differ |
 | [engine-pi-i5](engine-pi-i5/README.md) | 2026-12-17 | I5, the folder's overview: the figures before (the naive saw at C7 −24.1 dB in the band, the old filter's lines at the multiples of 3000 Hz −77.9 to −80.4 dBFS, its thump 8 to 27 times the input's peak), the kit, the band-limited oscillator (the saw at C7 −54.6 dB), the state-variable filter (its lines −194 dBFS, self-oscillation within 0.0001 cent), the envelope, the LFO and the comb, the moved renders of steps 5, 6 and 10, and the two listening checks |
 | [engine-pi-i5/listening-1](engine-pi-i5/listening-1.md) | 2026-12-06 | I5 step 6, the owner's first listening check: 33 rows of pairs (I4b's render against the new one) and demos, all fine, no notes |
 | [engine-pi-i5/listening-2](engine-pi-i5/listening-2.md) | 2026-12-17 | I5 step 12, the owner's second listening check: the pairs and demos of what changed after the first |

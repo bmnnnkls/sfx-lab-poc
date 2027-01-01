@@ -54,7 +54,7 @@ Each folder exposes one `index.ts`; everything else in it is private.
 | `preset` | scoped snapshots, immutable asset revisions, project presets, sample-instance bindings and recall/morph | `captureSnapshot`, `recallSnapshot`, `saveProjectPreset`, `recallProjectPreset`, … |
 | `sync` | diffs two `Project`s into `EngineCommand`s | `diffProject` |
 | `sample` | sample metadata/data types, engine-side `SampleBank`, mono mixdown, peaks, WAV encoder (mono, stereo, 16-bit or 32-bit float), demo samples | `SampleInfo`, `SampleData`, `SampleBank`, `createDemoSamples`, … |
-| `examples` | the shipped example projects (*Low Light*, *Glass Rain*), written as code with a small DSL for patches and scores; what a first visit opens on | `exampleProjects`, `findExampleProject`, `FLAGSHIP_EXAMPLE` |
+| `examples` | the shipped example projects (*Low Light*, *Glass Rain*), written as code with a small DSL for patches and scores; what a first visit opens on; the demo project (the starter session), in the same DSL | `exampleProjects`, `findExampleProject`, `FLAGSHIP_EXAMPLE`, `createDemoProject` |
 | `persistence` | project file format: envelope, version check, sanitizing | `serializeProject`, `parseProject` |
 | `history` | generic undo/redo over immutable snapshots | `createHistory`, `commit`, `undo`, `redo` |
 

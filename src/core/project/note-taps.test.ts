@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
-import { createDemoProject, removeTrack } from './index'
+import { removeTrack } from './index'
+import { createDemoProject } from '../examples'
 import { addTrack, createTrack } from './edit'
 import { editPatchAt, groupNodesAsModule } from './module-edit'
 import { readsNotesFrom, tapSourcesOf, tappableTracks } from './note-taps'

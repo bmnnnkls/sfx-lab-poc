@@ -3,20 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { noteGraphFrom } from '../patch'
 import { parseProject, serializeProject } from '../persistence'
 import { captureSnapshot, recallSnapshot } from '../preset'
-import {
-  type Project,
-  addTrack,
-  createDemoProject,
-  createReturnTrack,
-  editPatchAt,
-  groupNodesAsModule,
-  groupTrack,
-  removeGroup,
-  setGroupBus,
-  setGroupSend,
-  setGroupVolume,
-  ungroup,
-} from '../project'
+import { type Project, addTrack, createReturnTrack, editPatchAt, groupNodesAsModule, groupTrack, removeGroup, setGroupBus, setGroupSend, setGroupVolume, ungroup } from '../project'
+import { createDemoProject } from '../examples'
 import { diffProject } from '../sync'
 import { editControlBase } from './edit'
 import { projectWithControlValues } from './effective'
